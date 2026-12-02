@@ -77,7 +77,7 @@ def main():
         # Save tabular Q
         if (i + 1) % 10 == 0:
             dill.dump(winner_list, open("results/winner_list_{}.pickle".format(leotris.strategy.name), "wb"))
-            dill.dump(leotris.strategy.policy_net, open("results/model_{}.pickle".format(leotris.strategy.name), "wb"))
+            dill.dump(leotris.strategy.Q, open("results/q_table_{}.pickle".format(leotris.strategy.name), "wb"))
             dill.dump(total_rewards, open('results/reward_list_{}.pickle'.format(leotris.strategy.name), "wb"))
 
 

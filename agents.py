@@ -83,7 +83,7 @@ class Strategy:
     def evaluate_state_and_action(self, *args, **kwargs):
         return None, None
 
-
+    
 class RandomStrategy(Strategy):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -154,12 +154,13 @@ class QLearningTabularAgent(Strategy):
         self.action_to_index = {k: v for k, v in zip(creature.actions, range(num_actions))}
         self.index_to_action = {v: k for k, v in self.action_to_index.items()}
 
-    def initialize(self, creature):
+    def initialize(self, creature, combat_handler):
         """
         :param creature:
         :return:
         """
         self.initialize_q(creature)
+        
 
     @staticmethod
     def determine_enemy(creature, combat_handler):
@@ -182,8 +183,8 @@ class QLearningTabularAgent(Strategy):
         :return:
         """
         # Get list of actions ordered by bestness
-        state = tuple(state[0])
-        best_action_indicies = np.argsort(-self.Q[state])
+        state_key = self._state_key(state)
+        best_action_indicies = np.argsort(-self.Q[state_key])
         best_actions = [self.index_to_action[idx] for idx in best_action_indicies]
 
         # Filter out illegal actions
@@ -195,13 +196,26 @@ class QLearningTabularAgent(Strategy):
         return best_action
 
     @staticmethod
+    def _state_key(state):
+        return tuple(float(value) for value in state[0].tolist())
+
+    @staticmethod
     def get_current_state(creature, combat_handler):
         """
-        Todo: Implement this.
-        :param self:
+        Get the current state for tabular Q-learning.
+        :param creature:
+        :param combat_handler:
         :return:
         """
-        return 1
+        enemy = QLearningTabularAgent.determine_enemy(creature, combat_handler)
+        if enemy is None:
+            return None
+
+        is_exceeded_time_limit = creature.action_count >= TIME_LIMIT
+        if not creature.is_alive() or not enemy.is_alive() or is_exceeded_time_limit:
+            return None
+
+        return Strategy.get_raw_state(creature, enemy, combat_handler)
 
     def sample_action(self, creature, combat_handler):
         """
@@ -211,7 +225,10 @@ class QLearningTabularAgent(Strategy):
         """
         actions = creature.actions
         actions = filter_illegal_actions(creature, actions)
-        state = tuple(self.get_current_state(creature=creature, combat_handler=combat_handler)[0])
+        
+        state = self.get_current_state(creature=creature, combat_handler=combat_handler)
+        if state is None:
+            raise ValueError("Cannot sample an action for a terminal state.")
         best_action = self.get_best_action(creature, state)
 
         # Obtain action via e-greedy policy
@@ -222,17 +239,20 @@ class QLearningTabularAgent(Strategy):
         self.t += 1
         return action, None, None
 
-    @staticmethod
-    def determine_reward(creature, enemy):
+    def determine_reward(self, creature, current_state, next_state, combat_handler):
         """
         :param creature:
-        :param enemy:
+        :param current_state:
+        :param next_state:
+        :param combat_handler:
         :return:
         """
+        enemy = self.determine_enemy(creature, combat_handler)
+
         reward = -0.0001
-        if enemy.is_alive() is False:
+        if next_state is None and enemy is not None and not enemy.is_alive():
             reward = 100
-        elif creature.is_alive() is False:
+        elif next_state is None and not creature.is_alive():
             reward = -100
         return reward
 
@@ -245,16 +265,19 @@ class QLearningTabularAgent(Strategy):
         :param combat_handler:
         :return:
         """
-        current_state = tuple(current_state)
-        next_state = tuple(next_state)
-        # Perform action, obtain s', r
-        enemy = self.determine_enemy(creature, combat_handler)
-        reward = self.determine_reward(creature, enemy)
+        if action is None or current_state is None:
+            return
+
+        current_state_key = self._state_key(current_state)
+        next_state_key = self._state_key(next_state) if next_state is not None else None
+        reward = self.determine_reward(creature, current_state, next_state, combat_handler)
 
         # Perform update:
         action_index = self.action_to_index[action]
-        diff = reward + self.gamma * np.max(self.Q[next_state]) - self.Q[current_state][action_index]
-        self.Q[current_state][action_index] += self.alpha * diff
+        next_q_value = np.max(self.Q[next_state_key]) if next_state_key is not None else 0
+        target = reward + self.gamma * next_q_value
+        diff = target - self.Q[current_state_key][action_index]
+        self.Q[current_state_key][action_index] += self.alpha * diff
         return
 
 
